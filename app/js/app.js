@@ -152,7 +152,7 @@ function viewToday() {
   html += '</section>';
 
   // Missed sessions this week: gentle, optional.
-  const missed = missedThisWeek(st.schedule, st.sessions, t);
+  const missed = missedThisWeek(st.schedule, st.sessions, t, st.startDate);
   for (const m of missed) {
     html += `<section class="card soft"><div><b>${dayLong(m.date)}'s ${typeLabel(m.type)}</b> wasn't logged. No need to make it up.</div>
       <div class="row gap wrap">

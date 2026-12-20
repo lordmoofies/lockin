@@ -139,9 +139,9 @@ export function upcoming(schedule, today, days = 7) {
 
 // Past planned strength days this week that were neither done nor moved: shown gently,
 // with an option to move them. They are never counted as "failed".
-export function missedThisWeek(schedule, sessions, today) {
+export function missedThisWeek(schedule, sessions, today, startDate = '') {
   return weekDates(today)
-    .filter((d) => d < today)
+    .filter((d) => d < today && d >= startDate)
     .filter((d) => isStrength(planFor(d, schedule)) && !completedOn(d, sessions))
     .map((d) => ({ date: d, type: planFor(d, schedule) }));
 }

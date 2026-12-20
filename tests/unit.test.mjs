@@ -254,6 +254,17 @@ test('store: corrupt storage falls back to defaults; migrate fills missing field
   assert.equal(m.currentVariations.push, 'pushup');
 });
 
+test('store: first use never shows earlier days as missed; weekend starts begin Week 1 next Monday', () => {
+  const sun = addDays(MON, 6);
+  const st = defaultState(sun);
+  assert.equal(st.schedule.anchor, addDays(MON, 7));
+  assert.equal(planFor(addDays(MON, 7), st.schedule), 'A');
+  assert.deepEqual(missedThisWeek(st.schedule, [], sun, st.startDate), []);
+  const wed = defaultState(addDays(MON, 2));
+  assert.equal(wed.schedule.anchor, MON);
+  assert.deepEqual(missedThisWeek(wed.schedule, [], addDays(MON, 3), wed.startDate).map((m) => m.date), [addDays(MON, 2)]);
+});
+
 test('store: accepting a progression is logged in history', () => {
   const st = defaultState(MON);
   setCurrentVariation(st, 'push', 'paused-pushup', 'harder', 'suggestion', MON);

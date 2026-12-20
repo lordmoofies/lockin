@@ -2,7 +2,7 @@
 // on every change. Export/import (backup.js) moves it between devices.
 
 import { buildWorkout, defaultVariations, MOBILITY, PATHS } from './data.js';
-import { mondayOf, todayISO } from './dates.js';
+import { addDays, mondayOf, todayISO, weekday } from './dates.js';
 
 export const STORAGE_KEY = 'lockin.state';
 export const SCHEMA_VERSION = 1;
@@ -25,7 +25,9 @@ export function defaultState(today = todayISO()) {
       vibrate: true,
       ai: { enabled: false, apiKey: '', model: 'claude-opus-5-5' },
     },
-    schedule: { anchor: mondayOf(today), overrides: {} },
+    startDate: today,
+    // Starting at the weekend? Week 1 begins next Monday.
+    schedule: { anchor: [0, 6].includes(weekday(today)) ? addDays(mondayOf(today), 7) : mondayOf(today), overrides: {} },
     currentVariations: defaultVariations(),
     sessions: [],
     progressionEvents: [],        // {id, date, slotId, from, to, kind, source}
@@ -43,6 +45,10 @@ export function migrate(raw) {
   s.settings = { ...base.settings, ...(raw.settings || {}) };
   s.settings.ai = { ...base.settings.ai, ...((raw.settings || {}).ai || {}) };
   s.schedule = { ...base.schedule, ...(raw.schedule || {}) };
+  if (!raw.startDate) {
+    const dates = (raw.sessions || []).map((x) => x.date).filter(Boolean).sort();
+    s.startDate = dates[0] || (raw.createdAt ? raw.createdAt.slice(0, 10) : base.startDate);
+  }
   s.schedule.overrides = { ...(s.schedule.overrides || {}) };
   s.currentVariations = { ...base.currentVariations, ...(raw.currentVariations || {}) };
   for (const k of Object.keys(s.currentVariations)) if (!PATHS[k]) delete s.currentVariations[k];
