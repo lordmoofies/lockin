@@ -2,7 +2,7 @@
 // on every change. Export/import (backup.js) moves it between devices.
 
 import { buildWorkout, defaultVariations, MOBILITY, PATHS } from './data.js';
-import { addDays, mondayOf, todayISO, weekday } from './dates.js';
+import { addDays, todayISO, weekday, weekStart } from './dates.js';
 
 export const STORAGE_KEY = 'lockin.state';
 export const SCHEMA_VERSION = 1;
@@ -10,6 +10,16 @@ export const SCHEMA_VERSION = 1;
 export function uid() {
   if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
   return 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+// Cycle weeks start on Sunday: Sun/Tue/Thu training, Mon/Fri mobility, Wed/Sat recovery.
+export const DEFAULT_FIRST_DAY = 0;
+
+// Week 1 starts this cycle week, or next week if only the last two days of this one are left.
+export function defaultSchedule(today, firstDay) {
+  const start = weekStart(today, firstDay);
+  const late = (weekday(today) - firstDay + 7) % 7 >= 5;
+  return { firstDay, anchor: late ? addDays(start, 7) : start, overrides: {} };
 }
 
 export function defaultState(today = todayISO()) {
@@ -26,8 +36,7 @@ export function defaultState(today = todayISO()) {
       ai: { enabled: false, apiKey: '', model: 'claude-opus-5-5' },
     },
     startDate: today,
-    // Starting at the weekend? Week 1 begins next Monday.
-    schedule: { anchor: [0, 6].includes(weekday(today)) ? addDays(mondayOf(today), 7) : mondayOf(today), overrides: {} },
+    schedule: defaultSchedule(today, DEFAULT_FIRST_DAY),
     currentVariations: defaultVariations(),
     sessions: [],
     progressionEvents: [],        // {id, date, slotId, from, to, kind, source}
@@ -45,6 +54,7 @@ export function migrate(raw) {
   s.settings = { ...base.settings, ...(raw.settings || {}) };
   s.settings.ai = { ...base.settings.ai, ...((raw.settings || {}).ai || {}) };
   s.schedule = { ...base.schedule, ...(raw.schedule || {}) };
+  if (!Number.isInteger(s.schedule.firstDay)) s.schedule.firstDay = DEFAULT_FIRST_DAY;
   if (!raw.startDate) {
     const dates = (raw.sessions || []).map((x) => x.date).filter(Boolean).sort();
     s.startDate = dates[0] || (raw.createdAt ? raw.createdAt.slice(0, 10) : base.startDate);

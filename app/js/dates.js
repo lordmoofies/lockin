@@ -37,9 +37,14 @@ export function mondayOf(iso) {
   return addDays(iso, wd === 0 ? -6 : 1 - wd);
 }
 
-export function weekDates(iso) {
-  const mon = mondayOf(iso);
-  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+// First day of the week containing `iso`, for a week that starts on `firstDay` (0 = Sunday, 1 = Monday...).
+export function weekStart(iso, firstDay = 1) {
+  return addDays(iso, -((weekday(iso) - firstDay + 7) % 7));
+}
+
+export function weekDates(iso, firstDay = 1) {
+  const start = weekStart(iso, firstDay);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 }
 
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

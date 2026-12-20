@@ -46,8 +46,8 @@ test.before(async () => {
 
 test.after(async () => { await browser?.close(); server?.kill(); });
 
-test('Monday of week 1 shows Workout A with a start button', async () => {
-  await page.goto(url('2026-12-21'));
+test('Sunday of week 1 shows Workout A with a start button', async () => {
+  await page.goto(url('2026-12-20'));
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   const t = await text();
@@ -111,7 +111,7 @@ test('log a workout: sets, rest timer, skip, substitute, pause, reload, resume, 
 });
 
 test('history and persistence', async () => {
-  await page.goto(url('2026-12-21', 'history'));
+  await page.goto(url('2026-12-20', 'history'));
   const t = await text();
   assert.match(t, /Workout A/);
   await clickText('Workout A');
@@ -121,29 +121,29 @@ test('history and persistence', async () => {
 });
 
 test('pull-up bar setting adds pull-ups / chin-ups and keeps history', async () => {
-  await page.goto(url('2026-12-21', 'settings'));
+  await page.goto(url('2026-12-20', 'settings'));
   await page.evaluate(() => { document.querySelector('[data-key=pullupBar]').click(); });
   await sleep(100);
   assert.equal((await state()).settings.pullupBar, true);
-  await page.goto(url('2026-12-23', 'today')); // Wednesday week 1: B
+  await page.goto(url('2026-12-22', 'today')); // Tuesday week 1: B
   const t = await text();
   assert.match(t, /Workout B/);
   assert.match(t, /Chin-up\s+3 × 5/);
   assert.match(t, /Self-resisted bicep curl\s+2 × 10/);
   assert.equal((await state()).sessions.length, 1);
-  await page.goto(url('2026-12-23', 'programme'));
+  await page.goto(url('2026-12-22', 'programme'));
   assert.match(await text(), /Pull-up\n/);
   await page.screenshot({ path: join(SHOTS, '04-programme.png'), fullPage: true });
 });
 
 test('missed workout can shift the week without back-to-back days', async () => {
-  // Tuesday 29 Dec (week 2): Monday's B was not done
-  await page.goto(url('2026-12-29', 'today'));
-  assert.match(await text(), /Monday's Workout B wasn't logged/);
+  // Monday 28 Dec (week 2): Sunday's B was not done
+  await page.goto(url('2026-12-28', 'today'));
+  assert.match(await text(), /Sunday's Workout B wasn't logged/);
   await clickText('Do it today, shift the week');
   const st = await state();
-  assert.equal(st.schedule.overrides['2026-12-29'].type, 'B');
-  assert.equal(st.schedule.overrides['2026-12-31'].type, 'A');
+  assert.equal(st.schedule.overrides['2026-12-28'].type, 'B');
+  assert.equal(st.schedule.overrides['2026-12-30'].type, 'A');
   assert.match(await text(), /Workout B/);
   await clickText('Start workout');
   await clickText('Discard this session');
@@ -152,7 +152,7 @@ test('missed workout can shift the week without back-to-back days', async () => 
 });
 
 test('quick log reads natural language and asks before saving', async () => {
-  await page.goto(url('2026-12-21', 'today'));
+  await page.goto(url('2026-12-20', 'today'));
   await page.type('#quick-text', 'Did 12, 11 and 9 push-ups today. Third set was hard.');
   await clickText('Read it');
   const t = await text();
@@ -166,7 +166,7 @@ test('quick log reads natural language and asks before saving', async () => {
 });
 
 test('progress charts render and respond to taps', async () => {
-  await page.goto(url('2026-12-21', 'progress'));
+  await page.goto(url('2026-12-20', 'progress'));
   await page.waitForSelector('#line-chart svg');
   assert.ok(await page.$('#line-chart circle'));
   assert.ok(await page.$('#bar-chart svg'));
@@ -191,7 +191,7 @@ test('export / import JSON backup restores data', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lockin-'));
   const file = join(dir, 'backup.json');
   writeFileSync(file, backup);
-  await page.goto(url('2026-12-21', 'settings'));
+  await page.goto(url('2026-12-20', 'settings'));
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   assert.equal((await state()).sessions.length, 0);
@@ -201,17 +201,17 @@ test('export / import JSON backup restores data', async () => {
   await sleep(300);
   assert.equal((await state()).sessions.length, 3);
   const csv = await page.evaluate(async () => (await import('./js/backup.js')).exportCSV(window.__lockin.store.get()));
-  assert.match(csv, /2026-12-21,A,.*pushup,Push-up,reps,1,10/);
+  assert.match(csv, /2026-12-20,A,.*pushup,Push-up,reps,1,10/);
 });
 
 test('dark theme switches colours', async () => {
-  await page.goto(url('2026-12-21', 'settings'));
+  await page.goto(url('2026-12-20', 'settings'));
   await clickText('Dark');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   assert.equal(bg, 'rgb(11, 11, 11)');
-  await page.goto(url('2026-12-21', 'today'));
+  await page.goto(url('2026-12-20', 'today'));
   await page.screenshot({ path: join(SHOTS, '06-today-dark.png'), fullPage: true });
-  await page.goto(url('2026-12-21', 'settings'));
+  await page.goto(url('2026-12-20', 'settings'));
   await clickText('Light');
 });
 
@@ -219,7 +219,7 @@ test('mobile layout: no sideways scrolling, large touch targets, at 320 / 390 / 
   for (const width of [320, 390, 1280]) {
     await page.setViewport({ width, height: 800, isMobile: width < 900, hasTouch: width < 900 });
     for (const route of ['today', 'programme', 'history', 'progress', 'settings']) {
-      await page.goto(url('2026-12-21', route));
+      await page.goto(url('2026-12-20', route));
       await sleep(80);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 0, `${route} overflows by ${overflow}px at ${width}px`);
@@ -231,6 +231,6 @@ test('mobile layout: no sideways scrolling, large touch targets, at 320 / 390 / 
     }
   }
   await page.setViewport({ width: 1280, height: 900 });
-  await page.goto(url('2026-12-21', 'progress'));
+  await page.goto(url('2026-12-20', 'progress'));
   await page.screenshot({ path: join(SHOTS, '07-desktop-progress.png'), fullPage: true });
 });

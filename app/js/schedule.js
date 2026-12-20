@@ -1,37 +1,47 @@
-// Two-week A/B rotation with mobility and recovery days.
-//   Week 1: Mon A, Wed B, Fri A     Week 2: Mon B, Wed A, Fri B
-//   Tue + Sat: mobility             Thu + Sun: recovery
+// Two-week A/B rotation with mobility and recovery days. Each cycle week starts on
+// `schedule.firstDay` (0 = Sunday ... 6 = Saturday; 1 = Monday if unset). Days of the cycle week:
+//   Week 1: day 1 A, day 3 B, day 5 A     Week 2: day 1 B, day 3 A, day 5 B
+//   days 2 + 6: mobility                  days 4 + 7: recovery
+// With a Monday start that is Mon/Wed/Fri training, Tue/Sat mobility, Thu/Sun recovery.
 // Workouts can be moved; a move may never put two strength days back to back.
 
-import { addDays, daysBetween, mondayOf, weekday, weekDates } from './dates.js';
+import { addDays, daysBetween, weekday, weekDates, weekStart } from './dates.js';
 
 
 export const STRENGTH = ['A', 'B'];
 export const isStrength = (t) => t === 'A' || t === 'B';
 
 // Which week of the cycle (0 = Week 1, 1 = Week 2) a date falls in.
-export function cycleWeek(iso, anchor) {
-  const weeks = Math.floor(daysBetween(mondayOf(anchor), mondayOf(iso)) / 7);
+export const firstDayOf = (schedule) => (schedule && Number.isInteger(schedule.firstDay) ? schedule.firstDay : 1);
+
+export function cycleWeek(iso, anchor, firstDay = 1) {
+  const weeks = Math.floor(daysBetween(weekStart(anchor, firstDay), weekStart(iso, firstDay)) / 7);
   return ((weeks % 2) + 2) % 2;
 }
 
-export function baseType(iso, anchor) {
-  const wd = weekday(iso);
-  const wk = cycleWeek(iso, anchor);
-  switch (wd) {
-    case 1: return wk === 0 ? 'A' : 'B';
-    case 3: return wk === 0 ? 'B' : 'A';
-    case 5: return wk === 0 ? 'A' : 'B';
-    case 2: case 6: return 'mobility';
+export function baseType(iso, anchor, firstDay = 1) {
+  const day = (weekday(iso) - firstDay + 7) % 7; // 0 = first day of the cycle week
+  const wk = cycleWeek(iso, anchor, firstDay);
+  switch (day) {
+    case 0: return wk === 0 ? 'A' : 'B';
+    case 2: return wk === 0 ? 'B' : 'A';
+    case 4: return wk === 0 ? 'A' : 'B';
+    case 1: case 5: return 'mobility';
     default: return 'recovery';
   }
+}
+
+// Weekday numbers (0 = Sunday) of each kind of day, for labels.
+export function dayLayout(firstDay = 1) {
+  const at = (n) => (firstDay + n) % 7;
+  return { strength: [at(0), at(2), at(4)], mobility: [at(1), at(5)], recovery: [at(3), at(6)] };
 }
 
 // The plan for a date, after any reschedule.
 export function planFor(iso, schedule) {
   const o = schedule.overrides && schedule.overrides[iso];
   if (o) return o.type;
-  return baseType(iso, schedule.anchor);
+  return baseType(iso, schedule.anchor, firstDayOf(schedule));
 }
 
 export function overrideFor(iso, schedule) {
@@ -82,8 +92,9 @@ export function moveWorkout(schedule, sessions, from, to, today) {
 // next to another strength day, is simply dropped (no doubling up).
 export function shiftWeek(schedule, sessions, from, today) {
   const k = Math.max(1, daysBetween(from, today));
-  const sunday = addDays(mondayOf(from), 6);
-  const moves = weekDates(from)
+  const fd = firstDayOf(schedule);
+  const sunday = addDays(weekStart(from, fd), 6); // last day of this cycle week
+  const moves = weekDates(from, fd)
     .filter((d) => d >= from && isStrength(planFor(d, schedule)) && !completedOn(d, sessions))
     .map((d) => ({ from: d, to: addDays(d, k), type: planFor(d, schedule) }));
   const next = { ...schedule, overrides: { ...(schedule.overrides || {}) } };
@@ -140,14 +151,14 @@ export function upcoming(schedule, today, days = 7) {
 // Past planned strength days this week that were neither done nor moved: shown gently,
 // with an option to move them. They are never counted as "failed".
 export function missedThisWeek(schedule, sessions, today, startDate = '') {
-  return weekDates(today)
+  return weekDates(today, firstDayOf(schedule))
     .filter((d) => d < today && d >= startDate)
     .filter((d) => isStrength(planFor(d, schedule)) && !completedOn(d, sessions))
     .map((d) => ({ date: d, type: planFor(d, schedule) }));
 }
 
 export function weekSummary(schedule, sessions, today) {
-  const days = weekDates(today).map((date) => {
+  const days = weekDates(today, firstDayOf(schedule)).map((date) => {
     const type = planFor(date, schedule);
     const done = sessions.filter((s) => s.date === date && s.status === 'completed');
     return { date, type, done };

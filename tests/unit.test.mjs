@@ -254,15 +254,28 @@ test('store: corrupt storage falls back to defaults; migrate fills missing field
   assert.equal(m.currentVariations.push, 'pushup');
 });
 
-test('store: first use never shows earlier days as missed; weekend starts begin Week 1 next Monday', () => {
-  const sun = addDays(MON, 6);
-  const st = defaultState(sun);
-  assert.equal(st.schedule.anchor, addDays(MON, 7));
-  assert.equal(planFor(addDays(MON, 7), st.schedule), 'A');
-  assert.deepEqual(missedThisWeek(st.schedule, [], sun, st.startDate), []);
-  const wed = defaultState(addDays(MON, 2));
-  assert.equal(wed.schedule.anchor, MON);
-  assert.deepEqual(missedThisWeek(wed.schedule, [], addDays(MON, 3), wed.startDate).map((m) => m.date), [addDays(MON, 2)]);
+test('schedule: Sunday start gives Sun/Tue/Thu training with Wednesday recovery', () => {
+  const SUN = addDays(MON, -1);
+  const sched = { firstDay: 0, anchor: SUN, overrides: {} };
+  const wk = (o) => Array.from({ length: 7 }, (_, i) => planFor(addDays(SUN, o + i), sched));
+  assert.deepEqual(wk(0), ['A', 'mobility', 'B', 'recovery', 'A', 'mobility', 'recovery']);
+  assert.deepEqual(wk(7), ['B', 'mobility', 'A', 'recovery', 'B', 'mobility', 'recovery']);
+  assert.equal(planFor(addDays(SUN, 3), sched), 'recovery', 'Wednesday');
+});
+
+test('store: first use starts Week 1 today (or next week if late) and never flags earlier days', () => {
+  const SUN = addDays(MON, -1);
+  const st = defaultState(SUN);
+  assert.equal(st.schedule.firstDay, 0);
+  assert.equal(planFor(SUN, st.schedule), 'A');
+  assert.deepEqual(missedThisWeek(st.schedule, [], SUN, st.startDate), []);
+  const wed = defaultState(addDays(SUN, 3));
+  assert.equal(wed.schedule.anchor, SUN);
+  assert.deepEqual(missedThisWeek(wed.schedule, [], addDays(SUN, 6), wed.startDate).map((m) => m.date), [addDays(SUN, 4)]);
+  const fri = defaultState(addDays(SUN, 5));
+  assert.equal(fri.schedule.anchor, addDays(SUN, 7));
+  const old = migrate({ sessions: [], schedule: { anchor: MON, overrides: {} } });
+  assert.equal(old.schedule.firstDay, 0);
 });
 
 test('store: accepting a progression is logged in history', () => {

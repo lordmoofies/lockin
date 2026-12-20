@@ -12,8 +12,9 @@ data on your device. No account, no server-side database, no paid API needed.
   left/right entry for unilateral work, a hold timer for timed exercises, previous-session results,
   configurable rest timer (auto-starts, ±15 s, beep/vibrate), skip and substitute, reps-in-reserve,
   form quality, pain flag and notes, pause/resume (survives closing the app).
-- **Programme**: two-week A/B rotation (Week 1: Mon A, Wed B, Fri A; Week 2: Mon B, Wed A, Fri B; Tue/Sat
-  mobility; Thu/Sun recovery), next 14 days with *Move* and *Undo*, current variation per exercise with
+- **Programme**: two-week A/B rotation. Default: Week 1 Sun A, Tue B, Thu A; Week 2 Sun B, Tue A, Thu B;
+  Mon/Fri mobility; Wed/Sat recovery. Switch to Mon/Wed/Fri training in Settings → Schedule.
+  next 14 days with *Move* and *Undo*, current variation per exercise with
   manual easier/harder, mobility routine and warm-up.
 - **Rescheduling**: a workout can only move to a day with no strength session on either side.
   A missed session can be done today by shifting the rest of the week (e.g. missed Monday becomes

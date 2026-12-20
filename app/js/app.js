@@ -1,8 +1,8 @@
 // UI: hash-routed views rendered as HTML strings, with delegated event handlers.
 
 import { getVariation, MOBILITY, neighbours, PATHS, WARMUP, WORKOUTS, buildWorkout, variationName, allVariations } from './data.js';
-import { addDays, dayShort, mondayOf, prettyDate, shortDate, todayISO, weekDates, dayLong } from './dates.js';
-import { backToBackWarning, clearOverride, completedOn, cycleWeek, isStrength, missedThisWeek, moveWorkout, nextWorkout,
+import { addDays, dayShort, prettyDate, shortDate, todayISO, weekDates, weekStart, dayLong } from './dates.js';
+import { backToBackWarning, clearOverride, completedOn, cycleWeek, dayLayout, firstDayOf, isStrength, missedThisWeek, moveWorkout, nextWorkout,
   overrideFor, planFor, shiftWeek, skipWorkout, suggestedType, upcoming, validMoveTargets, weekSummary } from './schedule.js';
 import { performances, personalBest, recommend, RIR_LABELS, setValue } from './progression.js';
 import { activeMs, createStore, defaultState, discardSession, finishSession, getSession, pauseSession, reopenSession,
@@ -365,7 +365,7 @@ function mobilityCard(s, ex, i) {
 function viewProgramme() {
   const st = state();
   const t = today();
-  const wk = cycleWeek(t, st.schedule.anchor);
+  const wk = cycleWeek(t, st.schedule.anchor, firstDayOf(st.schedule));
   let html = `<header class="page-head"><h1>Programme</h1><span class="muted">Week ${wk + 1} of 2</span></header>`;
   const sugs = pendingSuggestions(st);
   if (sugs.length) html += `<section class="card"><h3>Progression ready</h3>${sugs.map(suggestionCard).join('')}</section>`;
@@ -402,7 +402,8 @@ function viewProgramme() {
     }
     html += '</section>';
   }
-  html += `<section class="card"><h3>Mobility (Tue & Sat)</h3><ul class="plan-list">${MOBILITY.map((m) => `<li><span>${esc(m.name)}</span><span class="muted">${m.sets} × ${m.amount}${m.unit === 'seconds' ? ' s' : ''}${m.perSide ? '/side' : ''}</span></li>`).join('')}</ul></section>`;
+  const ML = dayLayout(firstDayOf(st.schedule)).mobility.map((n) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][n]);
+  html += `<section class="card"><h3>Mobility (${ML.join(' & ')})</h3><ul class="plan-list">${MOBILITY.map((m) => `<li><span>${esc(m.name)}</span><span class="muted">${m.sets} × ${m.amount}${m.unit === 'seconds' ? ' s' : ''}${m.perSide ? '/side' : ''}</span></li>`).join('')}</ul></section>`;
   html += `<section class="card"><h3>Warm-up (before every workout)</h3><ul class="plan-list">${WARMUP.map((w) => `<li><span>${esc(w.name)}</span><span class="muted">${esc(w.amount)}</span></li>`).join('')}</ul></section>`;
   html += `<section class="card"><h3>How progression works</h3><ul class="cues">
     <li>Start at the bottom of each range and leave 1–3 reps in reserve.</li>
@@ -537,7 +538,10 @@ function afterProgress() {
 function viewSettings() {
   const st = state();
   const s = st.settings;
-  const wk = cycleWeek(today(), st.schedule.anchor);
+  const wk = cycleWeek(today(), st.schedule.anchor, firstDayOf(st.schedule));
+  const fd = firstDayOf(st.schedule);
+  const L = dayLayout(fd);
+  const DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const toggle = (key, label, desc) => `<label class="toggle"><span><b>${label}</b>${desc ? `<span class="muted small">${desc}</span>` : ''}</span>
     <input type="checkbox" data-change="setting-bool" data-key="${key}" ${s[key] ? 'checked' : ''}><i></i></label>`;
   return `<header class="page-head"><h1>Settings</h1></header>
@@ -550,7 +554,9 @@ function viewSettings() {
     ${toggle('autoRest', 'Start automatically after each set')}
     ${toggle('sound', 'Beep when rest is over')}
     ${toggle('vibrate', 'Vibrate when rest is over', 'Where the device supports it (not iPhone Safari).')}</section>
-  <section class="card"><h3>Schedule</h3><p class="muted small">The plan alternates two weeks. Week 1: Mon A, Wed B, Fri A. Week 2: Mon B, Wed A, Fri B.</p>
+  <section class="card"><h3>Schedule</h3>
+    <div class="label">Training days</div><div class="seg wide">${[[0, 'Sun · Tue · Thu'], [1, 'Mon · Wed · Fri']].map(([k, l]) => `<button class="${fd === k ? 'on' : ''}" data-action="set-first-day" data-k="${k}">${l}</button>`).join('')}</div>
+    <p class="muted small">Week 1: ${DN[L.strength[0]]} A, ${DN[L.strength[1]]} B, ${DN[L.strength[2]]} A. Week 2: ${DN[L.strength[0]]} B, ${DN[L.strength[1]]} A, ${DN[L.strength[2]]} B. Mobility ${DN[L.mobility[0]]} & ${DN[L.mobility[1]]}, recovery ${DN[L.recovery[0]]} & ${DN[L.recovery[1]]}. Changing this makes the current week Week 1.</p>
     <div class="label">This week is</div><div class="seg wide">${[0, 1].map((k) => `<button class="${wk === k ? 'on' : ''}" data-action="set-week" data-k="${k}">Week ${k + 1}</button>`).join('')}</div></section>
   <section class="card"><h3>Data & backup</h3><p class="muted small">Everything is stored on this device only. Export regularly, and import to move between devices.</p>
     <div class="row gap wrap"><button class="btn small" data-action="export-json">Export JSON backup</button><button class="btn small" data-action="export-csv">Export CSV</button></div>
@@ -832,7 +838,7 @@ const actions = {
       if (o && o.movedFrom) st.schedule = clearOverride(st.schedule, o.movedFrom);
       if (o && o.note && o.note.startsWith('moved to ')) st.schedule = clearOverride(st.schedule, o.note.slice(9));
       if (o && (o.note === 'week shifted' || o.note === 'skipped (week shifted)' || o.movedFrom)) {
-        for (const day of weekDates(d.date)) {
+        for (const day of weekDates(d.date, firstDayOf(st.schedule))) {
           const x = st.schedule.overrides[day];
           if (x && (x.note === 'week shifted' || x.note === 'skipped (week shifted)' || x.movedFrom)) st.schedule = clearOverride(st.schedule, day);
         }
@@ -918,7 +924,13 @@ const actions = {
   },
   theme: (d) => store.update((st) => { st.settings.theme = d.k; }),
   'rest-default': (d) => store.update((st) => { st.settings.restSeconds = Number(d.n); }),
-  'set-week': (d) => store.update((st) => { st.schedule.anchor = addDays(mondayOf(today()), -7 * Number(d.k)); }),
+  'set-week': (d) => store.update((st) => { st.schedule.anchor = addDays(weekStart(today(), firstDayOf(st.schedule)), -7 * Number(d.k)); }),
+  'set-first-day': (d) => store.update((st) => {
+    const fd = Number(d.k);
+    st.schedule.firstDay = fd;
+    st.schedule.anchor = weekStart(today(), fd); // this week becomes Week 1
+    for (const date of Object.keys(st.schedule.overrides)) if (date >= today()) delete st.schedule.overrides[date];
+  }),
   'export-json': () => download(`lockin-backup-${today()}.json`, exportJSON(state()), 'application/json'),
   'export-csv': () => download(`lockin-sets-${today()}.csv`, exportCSV(state()), 'text/csv'),
   persist: async () => {
