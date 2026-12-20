@@ -1,0 +1,164 @@
+// Local-first persistence. The whole app state is one JSON document saved to localStorage
+// on every change. Export/import (backup.js) moves it between devices.
+
+import { buildWorkout, defaultVariations, MOBILITY, PATHS } from './data.js';
+import { mondayOf, todayISO } from './dates.js';
+
+export const STORAGE_KEY = 'lockin.state';
+export const SCHEMA_VERSION = 1;
+
+export function uid() {
+  if (globalThis.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+export function defaultState(today = todayISO()) {
+  return {
+    version: SCHEMA_VERSION,
+    createdAt: new Date().toISOString(),
+    settings: {
+      theme: 'system',            // system | light | dark
+      pullupBar: false,
+      restSeconds: 90,
+      autoRest: true,
+      sound: true,
+      vibrate: true,
+      ai: { enabled: false, apiKey: '', model: 'claude-opus-5-5' },
+    },
+    schedule: { anchor: mondayOf(today), overrides: {} },
+    currentVariations: defaultVariations(),
+    sessions: [],
+    progressionEvents: [],        // {id, date, slotId, from, to, kind, source}
+    dismissed: [],                // suggestion keys the user rejected
+    goals: [],                    // {id, variationId, target}
+    activeSessionId: null,
+  };
+}
+
+// Fill in anything missing (older backups, new slots added in later versions).
+export function migrate(raw) {
+  const base = defaultState();
+  if (!raw || typeof raw !== 'object') return base;
+  const s = { ...base, ...raw };
+  s.settings = { ...base.settings, ...(raw.settings || {}) };
+  s.settings.ai = { ...base.settings.ai, ...((raw.settings || {}).ai || {}) };
+  s.schedule = { ...base.schedule, ...(raw.schedule || {}) };
+  s.schedule.overrides = { ...(s.schedule.overrides || {}) };
+  s.currentVariations = { ...base.currentVariations, ...(raw.currentVariations || {}) };
+  for (const k of Object.keys(s.currentVariations)) if (!PATHS[k]) delete s.currentVariations[k];
+  for (const key of ['sessions', 'progressionEvents', 'dismissed', 'goals']) {
+    s[key] = Array.isArray(raw[key]) ? raw[key] : [];
+  }
+  if (s.activeSessionId && !s.sessions.find((x) => x.id === s.activeSessionId)) s.activeSessionId = null;
+  s.version = SCHEMA_VERSION;
+  return s;
+}
+
+export function createStore(storage = globalThis.localStorage, today = todayISO()) {
+  let state;
+  const listeners = new Set();
+  try {
+    const raw = storage && storage.getItem(STORAGE_KEY);
+    state = raw ? migrate(JSON.parse(raw)) : defaultState(today);
+  } catch {
+    state = defaultState(today);
+  }
+  const persist = () => {
+    try { storage && storage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { console.error('Save failed', e); }
+  };
+  return {
+    get: () => state,
+    // Apply a change: `fn` mutates a deep copy, which then becomes the state.
+    update(fn) {
+      const draft = structuredClone(state);
+      fn(draft);
+      state = draft;
+      persist();
+      listeners.forEach((l) => l(state));
+      return state;
+    },
+    replace(next) {
+      state = migrate(next);
+      persist();
+      listeners.forEach((l) => l(state));
+    },
+    subscribe(l) { listeners.add(l); return () => listeners.delete(l); },
+  };
+}
+
+// ---------- session helpers (mutate the draft passed in) ----------
+
+export function startSession(state, type, date, now = new Date()) {
+  let exercises;
+  if (type === 'mobility') {
+    exercises = MOBILITY.map((m) => ({ slotId: 'mobility', variationId: m.id, plannedSets: m.sets, target: m.amount, sets: [] }));
+  } else {
+    exercises = buildWorkout(type, state.settings, state.currentVariations).map((e) => ({
+      slotId: e.slotId, variationId: e.variationId, plannedSets: e.sets, target: null, sets: [],
+      rir: null, form: null, pain: false, notes: '', skipped: false,
+    }));
+  }
+  const session = {
+    id: uid(), date, type, status: 'active',
+    startedAt: now.toISOString(), endedAt: null, pausedAt: null, pausedMs: 0,
+    warmupDone: type === 'mobility', exercises, notes: '',
+    equipment: { pullupBar: !!state.settings.pullupBar },
+  };
+  state.sessions.push(session);
+  state.activeSessionId = session.id;
+  return session;
+}
+
+export function getSession(state, id) {
+  return state.sessions.find((s) => s.id === id) || null;
+}
+
+export function pauseSession(state, id, now = new Date()) {
+  const s = getSession(state, id);
+  if (s && s.status === 'active') { s.status = 'paused'; s.pausedAt = now.toISOString(); }
+}
+
+export function resumeSession(state, id, now = new Date()) {
+  const s = getSession(state, id);
+  if (s && s.status === 'paused') {
+    s.pausedMs += now - new Date(s.pausedAt);
+    s.pausedAt = null;
+    s.status = 'active';
+    state.activeSessionId = s.id;
+  }
+}
+
+export function finishSession(state, id, now = new Date()) {
+  const s = getSession(state, id);
+  if (!s) return null;
+  if (s.status === 'paused') resumeSession(state, id, now);
+  s.status = 'completed';
+  s.endedAt = now.toISOString();
+  if (state.activeSessionId === id) state.activeSessionId = null;
+  return s;
+}
+
+export function discardSession(state, id) {
+  state.sessions = state.sessions.filter((s) => s.id !== id);
+  if (state.activeSessionId === id) state.activeSessionId = null;
+}
+
+export function reopenSession(state, id) {
+  const s = getSession(state, id);
+  if (!s || state.activeSessionId) return false;
+  s.status = 'active';
+  state.activeSessionId = id;
+  return true;
+}
+
+export function activeMs(session, now = new Date()) {
+  const end = session.endedAt ? new Date(session.endedAt) : session.pausedAt ? new Date(session.pausedAt) : now;
+  return Math.max(0, end - new Date(session.startedAt) - (session.pausedMs || 0));
+}
+
+export function setCurrentVariation(state, slotId, to, kind, source = 'manual', date = todayISO()) {
+  const from = state.currentVariations[slotId];
+  if (from === to) return;
+  state.currentVariations[slotId] = to;
+  state.progressionEvents.push({ id: uid(), date, slotId, from, to, kind, source });
+}

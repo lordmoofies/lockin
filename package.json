@@ -1,0 +1,15 @@
+{
+  "name": "lockin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first personal tracker (static PWA, no build step)",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/unit.test.mjs",
+    "test:e2e": "node --test tests/e2e.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0"
+  }
+}

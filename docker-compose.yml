@@ -1,0 +1,8 @@
+services:
+  lockin:
+    build: .
+    image: lockin
+    container_name: lockin
+    ports:
+      - "8080:80"
+    restart: unless-stopped
