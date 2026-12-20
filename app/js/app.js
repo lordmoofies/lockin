@@ -395,7 +395,7 @@ function viewProgramme() {
       const r = recommend(vid, st.sessions, { plannedSets: sets, today: t, dismissed: st.dismissed });
       const { easier, harder } = neighbours(vid);
       html += `<div class="slot"><div class="row between"><div><div class="slot-name">${esc(v.name)}</div>
-        <div class="muted small">${sets} × ${v.min}–${v.max}${unitSuffix(v)}${v.perSide ? ' per side' : ''} · next: ${fmtVal(v, r.target)}</div></div>
+        <div class="muted small">${sets} × ${v.min}–${v.max}${unitSuffix(v)}${v.perSide ? ' per side' : ''} · next session: ${fmtVal(v, r.target)}${v.perSide ? '/side' : ''} each set</div></div>
         <div class="path">${path.variations.map((x, k) => `<i class="${x.id === vid ? 'on' : k < path.start ? 'easy' : ''}" title="${esc(x.name)}"></i>`).join('')}</div></div>
         ${path.variations.length > 1 ? `<div class="row gap">${easier ? `<button class="btn small ghost" data-action="set-variation" data-slot="${slot.slot}" data-to="${easier}" data-kind="easier">‹ Easier</button>` : ''}
         ${harder ? `<button class="btn small ghost" data-action="set-variation" data-slot="${slot.slot}" data-to="${harder}" data-kind="harder">Harder ›</button>` : ''}</div>` : ''}</div>`;
