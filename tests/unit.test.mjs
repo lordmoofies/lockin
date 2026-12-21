@@ -8,6 +8,8 @@ import { performances, personalBest, recommend, setValue } from '../app/js/progr
 import { createStore, defaultState, finishSession, migrate, pauseSession, resumeSession, activeMs, setCurrentVariation, startSession, STORAGE_KEY } from '../app/js/store.js';
 import { exportCSV, exportJSON, importBackup } from '../app/js/backup.js';
 import { parseLogText } from '../app/js/coach.js';
+import { mergeStates, syncPayload } from '../app/js/sync.js';
+import { stampChanges } from '../app/js/store.js';
 import { recentPRs, seriesFor, weeklyCounts, goalProgress } from '../app/js/stats.js';
 
 const MON = '2026-12-21'; // a Monday
@@ -361,4 +363,46 @@ test('stats: series, PRs, weekly counts, goals', () => {
   const weeks = weeklyCounts(sessions, addDays(MON, 5), 2);
   assert.equal(weeks[1].strength, 2);
   assert.equal(goalProgress(sessions, { variationId: 'pushup', target: 20 }).pct, 75);
+});
+
+// ---------- sync ----------
+
+function edit(st, fn, now) { const after = structuredClone(st); fn(after); stampChanges(st, after, now); return after; }
+
+test('sync: two devices merge sessions, edits, deletions and settings', () => {
+  let phone = defaultState(MON);
+  let pc = structuredClone(phone);
+  const a = sess(MON, 'pushup', [10, 10, 10]);
+  const b = sess(addDays(MON, 2), 'plank', [40, 40]);
+  phone = edit(phone, (s) => { s.sessions.push(a); }, '2026-12-21T10:00:00Z');
+  pc = edit(pc, (s) => { s.sessions.push(b); }, '2026-12-21T11:00:00Z');
+  // phone syncs first (gist empty), then pc merges phone's data
+  pc = mergeStates(pc, JSON.parse(syncPayload(phone)).state);
+  assert.equal(pc.sessions.length, 2);
+  // pc edits session a and deletes b; changes settings
+  pc = edit(pc, (s) => { s.sessions.find((x) => x.id === a.id).notes = 'edited on pc'; s.sessions = s.sessions.filter((x) => x.id !== b.id); s.settings.pullupBar = true; }, '2026-12-21T12:00:00Z');
+  phone = mergeStates(phone, JSON.parse(syncPayload(pc)).state);
+  assert.equal(phone.sessions.length, 1);
+  assert.equal(phone.sessions[0].notes, 'edited on pc');
+  assert.equal(phone.settings.pullupBar, true);
+  // older remote settings do not overwrite newer local ones
+  phone = edit(phone, (s) => { s.settings.restSeconds = 120; }, '2026-12-21T13:00:00Z');
+  phone = mergeStates(phone, JSON.parse(syncPayload(pc)).state);
+  assert.equal(phone.settings.restSeconds, 120);
+  // deleted session does not come back from a stale copy
+  phone = mergeStates(phone, { ...JSON.parse(syncPayload(pc)).state, sessions: [a, b], deleted: {} });
+  assert.ok(!phone.sessions.find((x) => x.id === b.id));
+});
+
+test('sync: secrets and device-only fields never leave the device', () => {
+  const st = defaultState(MON);
+  st.settings.ai.apiKey = 'sk-ant-secret';
+  st.sync = { token: 'ghp_secret', gistId: 'x', lastSync: null };
+  const payload = syncPayload(st);
+  assert.ok(!payload.includes('sk-ant-secret'));
+  assert.ok(!payload.includes('ghp_secret'));
+  const local = structuredClone(st);
+  const merged = mergeStates(local, { ...JSON.parse(payload).state, prefsUpdatedAt: '2030-01-01T00:00:00Z' });
+  assert.equal(merged.settings.ai.apiKey, 'sk-ant-secret', 'local AI key kept');
+  assert.equal(merged.sync.token, 'ghp_secret', 'local token kept');
 });

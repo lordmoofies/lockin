@@ -1,9 +1,9 @@
 // Offline support: serve the app shell from cache, refresh it in the background.
-const CACHE = 'lockin-v6';
+const CACHE = 'lockin-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/data.js', 'js/dates.js', 'js/schedule.js', 'js/progression.js', 'js/store.js',
-  'js/backup.js', 'js/stats.js', 'js/charts.js', 'js/coach.js',
+  'js/backup.js', 'js/sync.js', 'js/stats.js', 'js/charts.js', 'js/coach.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

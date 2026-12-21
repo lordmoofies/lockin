@@ -43,6 +43,8 @@ export function defaultState(today = todayISO()) {
     dismissed: [],                // suggestion keys the user rejected
     goals: [],                    // {id, variationId, target}
     activeSessionId: null,
+    deleted: {},                  // id -> time, so deletions sync
+    sync: { token: '', gistId: '', lastSync: null }, // device-only
   };
 }
 
@@ -62,12 +64,43 @@ export function migrate(raw) {
   s.schedule.overrides = { ...(s.schedule.overrides || {}) };
   s.currentVariations = { ...base.currentVariations, ...(raw.currentVariations || {}) };
   for (const k of Object.keys(s.currentVariations)) if (!PATHS[k]) delete s.currentVariations[k];
+  s.deleted = raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {};
+  s.sync = { token: '', gistId: '', lastSync: null, ...(raw.sync || {}) };
   for (const key of ['sessions', 'progressionEvents', 'dismissed', 'goals']) {
     s[key] = Array.isArray(raw[key]) ? raw[key] : [];
   }
   if (s.activeSessionId && !s.sessions.find((x) => x.id === s.activeSessionId)) s.activeSessionId = null;
   s.version = SCHEMA_VERSION;
   return s;
+}
+
+// ---------- change tracking (lets two devices merge safely when syncing) ----------
+
+const SYNCED_LISTS = ['sessions', 'goals', 'progressionEvents'];
+
+export function prefsOf(st) {
+  const settings = structuredClone(st.settings || {});
+  if (settings.ai) delete settings.ai.apiKey;
+  return { settings, schedule: st.schedule, currentVariations: st.currentVariations, startDate: st.startDate };
+}
+
+const sig = (x) => JSON.stringify(x, (k, v) => (k === 'updatedAt' ? undefined : v));
+
+// Stamp edited items with updatedAt, record deletions as tombstones, and note when
+// settings/schedule/variations changed.
+export function stampChanges(before, after, now = new Date().toISOString()) {
+  after.deleted = { ...(after.deleted || {}) };
+  for (const key of SYNCED_LISTS) {
+    const prev = new Map((before[key] || []).map((x) => [x.id, x]));
+    const ids = new Set();
+    for (const item of after[key] || []) {
+      ids.add(item.id);
+      const old = prev.get(item.id);
+      if (!old || sig(old) !== sig(item)) item.updatedAt = now;
+    }
+    for (const id of prev.keys()) if (!ids.has(id)) after.deleted[id] = now;
+  }
+  if (sig(prefsOf(before)) !== sig(prefsOf(after))) after.prefsUpdatedAt = now;
 }
 
 export function createStore(storage = globalThis.localStorage, today = todayISO()) {
@@ -88,6 +121,7 @@ export function createStore(storage = globalThis.localStorage, today = todayISO(
     update(fn) {
       const draft = structuredClone(state);
       fn(draft);
+      stampChanges(state, draft);
       state = draft;
       persist();
       listeners.forEach((l) => l(state));

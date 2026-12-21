@@ -7,6 +7,7 @@ export function exportJSON(state) {
   const copy = structuredClone(state);
   // Never put the API key in a backup file.
   if (copy.settings && copy.settings.ai) copy.settings.ai.apiKey = '';
+  delete copy.sync; // never export the sync token
   return JSON.stringify({ app: 'lockin', exportedAt: new Date().toISOString(), schema: SCHEMA_VERSION, state: copy }, null, 2);
 }
 
@@ -39,6 +40,7 @@ export function importBackup(current, text, mode = 'merge') {
   if (mode === 'replace') {
     const next = migrate(raw);
     next.settings.ai.apiKey = current.settings.ai.apiKey;
+    next.sync = current.sync;
     if (next.activeSessionId && !next.sessions.find((s) => s.id === next.activeSessionId && s.status !== 'completed')) next.activeSessionId = null;
     return next;
   }

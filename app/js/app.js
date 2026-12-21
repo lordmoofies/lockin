@@ -10,12 +10,44 @@ import { activeMs, createStore, defaultState, discardSession, finishSession, get
 import { exportCSV, exportJSON, importBackup } from './backup.js';
 import { goalProgress, localWeeklySummary, personalRecords, recentPRs, seriesFor, variationsWithData, weeklyCounts } from './stats.js';
 import { barChart, lineChart } from './charts.js';
+import { mergeStates, syncNow } from './sync.js';
 import { aiAdjustPayload, aiExplainPayload, aiLogPayload, aiParseLog, aiSummaryPayload, aiText, parseLogText } from './coach.js';
 
 const params = new URLSearchParams(location.search);
 // ?today=YYYY-MM-DD lets you preview another day (used by the tests).
 const today = () => (/^\d{4}-\d{2}-\d{2}$/.test(params.get('today') || '') ? params.get('today') : todayISO());
 const store = createStore(globalThis.localStorage, today());
+
+const syncState = { running: false, error: null, timer: null };
+
+async function runSync({ manual = false } = {}) {
+  const st = state();
+  if (!st.sync || !st.sync.token || syncState.running) return;
+  if (!navigator.onLine) { if (manual) toast('You are offline'); return; }
+  syncState.running = true; syncState.error = null;
+  if (location.hash.startsWith('#settings')) rerender();
+  try {
+    const res = await syncNow(st);
+    // Merge again with anything that changed locally while the request was in flight.
+    const next = mergeStates(state(), res.state);
+    next.sync = { ...state().sync, gistId: res.gistId, lastSync: new Date().toISOString() };
+    syncState.running = false;
+    applyingSync = true;
+    store.replace(next);
+    applyingSync = false;
+    if (manual) toast(res.created ? 'Sync set up. Add the same token on your other device.' : 'Synced');
+  } catch (e) {
+    syncState.running = false;
+    syncState.error = e.message || String(e);
+    if (manual) toast(syncState.error);
+    if (location.hash.startsWith('#settings')) rerender();
+  }
+}
+let applyingSync = false;
+function scheduleSync(delay = 15000) {
+  clearTimeout(syncState.timer);
+  syncState.timer = setTimeout(() => runSync(), delay);
+}
 
 const ui = {
   open: null,            // index of the expanded exercise in the runner
@@ -565,6 +597,7 @@ function viewSettings() {
     <input type="file" id="import-file" accept="application/json,.json" data-change="import-file" aria-label="Backup file"></div>
     <button class="btn small ghost" data-action="persist">Ask the browser to keep data permanently</button>
     <p class="muted small" id="storage-info"></p></section>
+  ${syncCard(st)}
   <section class="card"><h3>AI coach (optional)</h3>
     ${toggle('aiEnabled', 'Enable AI coach', 'Uses Anthropic’s Claude with your own API key. Nothing is sent until you press an AI button and confirm what will be sent.')}
     ${s.ai.enabled ? `<div class="label">Anthropic API key</div><input type="password" autocomplete="off" data-change="ai-key" value="${esc(s.ai.apiKey)}" placeholder="sk-ant-…">
@@ -579,6 +612,22 @@ function viewSettings() {
     ? '<p class="warn-line">This deletes every session on this device. Export first if unsure.</p><button class="btn danger" data-action="reset-confirm">Delete everything</button> <button class="btn ghost" data-action="reset-cancel">Cancel</button>'
     : '<button class="btn small ghost danger-text" data-action="reset">Reset all data…</button>'}</section>
   <p class="muted small center">lockin · data stays on this device</p>`;
+}
+
+function syncCard(st) {
+  const sy = st.sync || {};
+  const status = syncState.running ? 'Syncing…'
+    : syncState.error ? `<span class="danger-text">${esc(syncState.error)}</span>`
+    : sy.lastSync ? `Last synced ${new Date(sy.lastSync).toLocaleString()}` : 'Not set up yet';
+  return `<section class="card"><h3>Sync between devices</h3>
+    <p class="muted small">Keeps your phone and computer in step using a secret gist in your GitHub account. Free, and nothing else sees your data.</p>
+    <ol class="cues small"><li><a href="https://github.com/settings/tokens/new?scopes=gist&description=lockin%20sync" target="_blank" rel="noopener">Create a GitHub token</a> with only the <b>gist</b> box ticked (pick a long or no expiry).</li>
+    <li>Paste it below on <b>each</b> device. The first sync creates the gist; the others find it.</li></ol>
+    <div class="label">GitHub token</div><input type="password" autocomplete="off" data-change="sync-token" value="${esc(sy.token || '')}" placeholder="ghp_…">
+    <div class="row gap wrap" style="margin-top:10px"><button class="btn small primary" data-action="sync-now" ${sy.token ? '' : 'disabled'}>Sync now</button>
+    ${sy.token ? '<button class="btn small ghost" data-action="sync-forget">Stop syncing on this device</button>' : ''}</div>
+    <p class="muted small" id="sync-status">${status}</p>
+    <p class="muted small">Syncs automatically when the app opens, comes back to the screen, and shortly after changes. The token stays on this device and is never in backups.</p></section>`;
 }
 
 async function afterSettings() {
@@ -811,6 +860,7 @@ const actions = {
     store.update((st) => { finishSession(st, id); });
     ui.rest = null; ui.hold = null; ui.open = null; ui.drafts = {};
     location.hash = `#summary/${id}`;
+    scheduleSync(1000);
     window.scrollTo(0, 0);
   },
   discard: () => modal('Discard this session?', '<p>The sets logged in this session will be deleted.</p>', [
@@ -922,6 +972,8 @@ const actions = {
       modal(getVariation(vid).name, `<p class="pre">${esc(text)}</p>`, [{ label: 'Close' }]);
     });
   },
+  'sync-now': () => runSync({ manual: true }),
+  'sync-forget': () => { store.update((st) => { st.sync = { token: '', gistId: '', lastSync: null }; }); syncState.error = null; toast('Sync turned off on this device'); },
   theme: (d) => store.update((st) => { st.settings.theme = d.k; }),
   'rest-default': (d) => store.update((st) => { st.settings.restSeconds = Number(d.n); }),
   'set-week': (d) => store.update((st) => { st.schedule.anchor = addDays(weekStart(today(), firstDayOf(st.schedule)), -7 * Number(d.k)); }),
@@ -957,6 +1009,7 @@ const changes = {
     else st.settings[d.key] = el.checked;
   }),
   'rest-custom': (d, el) => store.update((st) => { st.settings.restSeconds = Math.max(10, Math.min(600, Number(el.value) || 90)); }),
+  'sync-token': (d, el) => { store.update((st) => { st.sync.token = el.value.trim(); }); if (el.value.trim()) runSync({ manual: true }); },
   'ai-key': (d, el) => store.update((st) => { st.settings.ai.apiKey = el.value.trim(); }),
   'ai-model': (d, el) => store.update((st) => { st.settings.ai.model = el.value.trim() || 'claude-opus-5-5'; }),
   'chart-variation': (d, el) => { ui.chart.variationId = el.value; rerender(); },
@@ -999,13 +1052,14 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'quick-text') ui.quickText = e.target.value;
 });
 
-store.subscribe(() => rerender());
+store.subscribe(() => { rerender(); if (!applyingSync) scheduleSync(); });
 window.addEventListener('hashchange', () => { ui.moveFor = null; render(); window.scrollTo(0, 0); });
 window.addEventListener('resize', () => { if (location.hash.startsWith('#progress')) afterProgress(); });
 // Refresh when the app comes back to the foreground (date may have changed, timers resynced).
-document.addEventListener('visibilitychange', () => { if (!document.hidden) rerender(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rerender(); runSync(); } });
 
 render();
+runSync();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !params.has('nosw')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -98,6 +98,16 @@ Open the same URL in Safari, Chrome or Edge. Chrome/Edge offer *Install app*; Sa
   weeks. Add it to the Home Screen and keep backups.
 - The AI API key is never included in backups.
 
+## Sync between devices
+
+Settings → *Sync between devices*. Create a GitHub token with only the **gist** permission
+([direct link](https://github.com/settings/tokens/new?scopes=gist&description=lockin%20sync)) and paste it on
+each device. The first device creates a secret gist (`lockin-sync.json`); the others find it automatically.
+Sync runs when the app opens, when it comes back on screen, shortly after changes and right after a workout.
+Edits and deletions merge item by item (newest wins), settings come from whichever device changed them last,
+and the token and AI key never leave the device. A secret gist is unlisted rather than encrypted: only someone
+with its exact URL can read it.
+
 ## Optional AI coach
 
 Off by default. Enable it in Settings and paste an Anthropic API key (stored only in that browser).

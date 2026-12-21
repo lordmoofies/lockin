@@ -204,6 +204,54 @@ test('export / import JSON backup restores data', async () => {
   assert.match(csv, /2026-12-20,A,.*pushup,Push-up,reps,1,10/);
 });
 
+test('sync: two devices share data through a (mocked) GitHub gist', async () => {
+  const gists = {};
+  const mock = async (pg) => {
+    await pg.setRequestInterception(true);
+    const handler = (req) => {
+      const u = new URL(req.url());
+      if (u.hostname !== 'api.github.com') return req.continue();
+      const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, PATCH' };
+      if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors });
+      const json = (status, body) => req.respond({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
+      if (req.headers().authorization !== 'Bearer ghp_test') return json(401, {});
+      if (req.method() === 'GET' && u.pathname === '/gists') return json(200, Object.values(gists));
+      if (req.method() === 'POST' && u.pathname === '/gists') { const g = { id: 'g1', ...JSON.parse(req.postData()) }; gists.g1 = g; return json(201, g); }
+      const id = u.pathname.split('/')[2];
+      if (req.method() === 'GET') return json(200, gists[id]);
+      if (req.method() === 'PATCH') { gists[id].files = JSON.parse(req.postData()).files; return json(200, gists[id]); }
+      return req.continue();
+    };
+    pg.on('request', handler);
+    return handler;
+  };
+  const handler = await mock(page);
+  await page.goto(url('2026-12-20', 'settings'));
+  await page.type('[data-change=sync-token]', 'ghp_test');
+  await page.$eval('[data-change=sync-token]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+  await sleep(500);
+  assert.ok(gists.g1, 'gist created');
+  const phoneSessions = (await state()).sessions.length;
+  assert.ok(!JSON.stringify(gists.g1).includes('ghp_test'), 'token not uploaded');
+
+  // Second device: a fresh browser context with an empty store
+  const ctx = await browser.createBrowserContext();
+  const pc = await ctx.newPage();
+  await mock(pc);
+  await pc.goto(url('2026-12-20', 'settings'));
+  await pc.type('[data-change=sync-token]', 'ghp_test');
+  await pc.$eval('[data-change=sync-token]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+  await sleep(500);
+  const pcState = await pc.evaluate(() => window.__lockin.store.get());
+  assert.equal(pcState.sessions.length, phoneSessions, 'second device received the history');
+  assert.match(await pc.$eval('#sync-status', (el) => el.innerText), /Last synced/);
+  await ctx.close();
+  await page.evaluate(() => window.__lockin.store.update((st) => { st.sync = { token: '', gistId: '', lastSync: null }; }));
+  await sleep(200);
+  page.off('request', handler);
+  await page.setRequestInterception(false);
+});
+
 test('dark theme switches colours', async () => {
   await page.goto(url('2026-12-20', 'settings'));
   await clickText('Dark');
