@@ -3,7 +3,7 @@
 import { getVariation, MOBILITY, neighbours, PATHS, WARMUP, WORKOUTS, buildWorkout, variationName, allVariations } from './data.js';
 import { addDays, dayShort, prettyDate, shortDate, todayISO, weekDates, weekStart, dayLong } from './dates.js';
 import { backToBackWarning, clearOverride, completedOn, cycleWeek, dayLayout, firstDayOf, isStrength, missedThisWeek, moveWorkout, nextWorkout,
-  overrideFor, planFor, shiftWeek, skipWorkout, suggestedType, upcoming, validMoveTargets, weekSummary } from './schedule.js';
+  overrideFor, planFor, shiftWeek, makeUpToday, skipWorkout, suggestedType, upcoming, validMoveTargets, weekSummary } from './schedule.js';
 import { performances, personalBest, recommend, RIR_LABELS, setValue } from './progression.js';
 import { activeMs, createStore, defaultState, discardSession, finishSession, getSession, pauseSession, reopenSession,
   resumeSession, setCurrentVariation, startSession, uid } from './store.js';
@@ -156,8 +156,14 @@ function viewToday() {
       const r = recommend(e.variationId, st.sessions, { plannedSets: e.sets, today: t, dismissed: st.dismissed });
       return `<li><span>${esc(v.name)}</span><span class="muted">${e.sets} × ${fmtVal(v, r.target)}${v.perSide ? '/side' : ''}</span></li>`;
     }).join('')}</ul>`;
-    if (completed) html += '<p class="ok-line">✓ Done. Nice work. Rest and recover.</p>';
-    else if (!active) {
+    if (ov && ov.makeUp && !completed) {
+      const nb = [addDays(t, -1), addDays(t, 1)].filter((d) => isStrength(planFor(d, st.schedule)) || completedOn(d, st.sessions));
+      if (nb.length) html += `<p class="warn-line">Make-up session: you also have strength training ${nb.map((d) => (d < t ? 'yesterday' : 'tomorrow')).join(' and ')}. Keep 2–3 reps in reserve today, and ease off tomorrow if you feel beaten up.</p>`;
+    }
+    if (completed) {
+      html += '<p class="ok-line">✓ Done. Nice work. Rest and recover.</p>';
+      if (!active && !doneToday.some((x) => x.type === 'mobility')) html += '<button class="btn ghost" data-action="start" data-type="mobility">Do mobility too (light, any time later)</button>';
+    } else if (!active) {
       if (backToBackWarning(st.sessions, t)) html += '<p class="warn-line">You did a strength workout yesterday. Consider moving this one so you get a recovery day between sessions.</p>';
       html += `<button class="btn primary big" data-action="start" data-type="${plan}">Start workout</button>`;
       html += `<button class="btn ghost" data-action="toggle-move" data-date="${t}">Move or skip today's workout</button>`;
@@ -189,6 +195,7 @@ function viewToday() {
     html += `<section class="card soft"><div><b>${dayLong(m.date)}'s ${typeLabel(m.type)}</b> wasn't logged. No need to make it up.</div>
       <div class="row gap wrap">
         ${!active && shiftWeek(st.schedule, st.sessions, m.date, t).placed.some((p) => p.to === t) ? `<button class="btn small primary" data-action="shift-week" data-date="${m.date}">Do it today, shift the week</button>` : ''}
+        ${!active && planFor(t, st.schedule) !== 'A' && planFor(t, st.schedule) !== 'B' && !completedOn(t, st.sessions) ? `<button class="btn small" data-action="make-up" data-date="${m.date}">Make it up today only</button>` : ''}
         <button class="btn small" data-action="toggle-move" data-date="${m.date}">Move it</button>
         <button class="btn small ghost" data-action="skip-day" data-date="${m.date}">Let it go</button>
       </div>${ui.moveFor === m.date ? moveChooser(m.date) : ''}</section>`;
@@ -879,6 +886,11 @@ const actions = {
     const { schedule, placed } = shiftWeek(state().schedule, state().sessions, d.date, today());
     store.update((st) => { st.schedule = schedule; });
     toast(`Week shifted: ${placed.map((p) => `${dayShort(p.to)} ${p.type}`).join(', ')}`);
+  },
+  'make-up': (d) => {
+    const { schedule, backToBack } = makeUpToday(state().schedule, state().sessions, d.date, today());
+    store.update((st) => { st.schedule = schedule; });
+    toast(backToBack ? 'Moved to today. Heads up: that makes two strength days in a row.' : 'Moved to today.');
   },
   'skip-day': (d) => { store.update((st) => { st.schedule = skipWorkout(st.schedule, d.date); }); ui.moveFor = null; toast('Skipped. No catch-up needed.'); },
   'undo-override': (d) => {

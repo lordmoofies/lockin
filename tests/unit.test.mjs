@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { buildWorkout, defaultVariations, getVariation, PATHS } from '../app/js/data.js';
 import { addDays } from '../app/js/dates.js';
-import { baseType, cycleWeek, missedThisWeek, moveWorkout, nextWorkout, planFor, shiftWeek, skipWorkout, validMoveTargets, weekSummary } from '../app/js/schedule.js';
+import { baseType, cycleWeek, makeUpToday, missedThisWeek, moveWorkout, nextWorkout, planFor, shiftWeek, skipWorkout, validMoveTargets, weekSummary } from '../app/js/schedule.js';
 import { performances, personalBest, recommend, setValue } from '../app/js/progression.js';
 import { createStore, defaultState, finishSession, migrate, pauseSession, resumeSession, activeMs, setCurrentVariation, startSession, STORAGE_KEY } from '../app/js/store.js';
 import { exportCSV, exportJSON, importBackup } from '../app/js/backup.js';
@@ -405,4 +405,15 @@ test('sync: secrets and device-only fields never leave the device', () => {
   const merged = mergeStates(local, { ...JSON.parse(payload).state, prefsUpdatedAt: '2030-01-01T00:00:00Z' });
   assert.equal(merged.settings.ai.apiKey, 'sk-ant-secret', 'local AI key kept');
   assert.equal(merged.sync.token, 'ghp_secret', 'local token kept');
+});
+
+test('schedule: a missed workout can be made up today on request, with a back-to-back flag', () => {
+  const sched = { anchor: MON, overrides: {} }; // Mon/Wed/Fri
+  const tue = addDays(MON, 1);
+  const r = makeUpToday(sched, [], MON, tue);
+  assert.equal(planFor(tue, r.schedule), 'A');
+  assert.equal(planFor(MON, r.schedule), 'recovery');
+  assert.equal(planFor(addDays(MON, 2), r.schedule), 'B', 'rest of the week unchanged');
+  assert.equal(r.backToBack, true);
+  assert.deepEqual(missedThisWeek(r.schedule, [], tue), []);
 });

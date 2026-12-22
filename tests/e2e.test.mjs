@@ -140,6 +140,7 @@ test('missed workout can shift the week without back-to-back days', async () => 
   // Monday 28 Dec (week 2): Sunday's B was not done
   await page.goto(url('2026-12-28', 'today'));
   assert.match(await text(), /Sunday's Workout B wasn't logged/);
+  assert.match(await text(), /Make it up today only/);
   await clickText('Do it today, shift the week');
   const st = await state();
   assert.equal(st.schedule.overrides['2026-12-28'].type, 'B');

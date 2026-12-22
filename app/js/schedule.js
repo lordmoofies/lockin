@@ -118,6 +118,19 @@ export function shiftWeek(schedule, sessions, from, today) {
   return { schedule: next, placed };
 }
 
+// Make up a missed workout today, leaving the rest of the week as planned. This may put two
+// strength days back to back, so the UI only offers it as an explicit choice with a warning.
+export function makeUpToday(schedule, sessions, from, today) {
+  const type = planFor(from, schedule);
+  if (!isStrength(type)) throw new Error('Only strength workouts can be made up');
+  const overrides = { ...(schedule.overrides || {}) };
+  overrides[from] = { type: 'recovery', note: `made up on ${today}` };
+  overrides[today] = { type, movedFrom: from, makeUp: true };
+  const next = { ...schedule, overrides };
+  const hard = (d) => isStrength(planFor(d, next)) || !!completedOn(d, sessions);
+  return { schedule: next, backToBack: hard(addDays(today, -1)) || hard(addDays(today, 1)) };
+}
+
 // Mark a planned workout as skipped. Missing a session is fine: nothing is made up.
 export function skipWorkout(schedule, date) {
   const overrides = { ...(schedule.overrides || {}) };
